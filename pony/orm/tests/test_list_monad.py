@@ -1,8 +1,9 @@
 import unittest
 from datetime import date
+from decimal import Decimal
 
 from pony.orm.core import *
-from pony.orm.tests import setup_database, teardown_database
+from pony.orm.tests import only_for, setup_database, teardown_database
 from pony.orm.tests.testutils import *
 
 db = Database()
@@ -37,7 +38,7 @@ class Student(db.Entity):
     id = PrimaryKey(int, auto=True)
     name = Required(str)
     dob = Required(date)
-    tel = Optional(str)
+    tel = Optional(str, nullable=True)
     picture = Optional(buffer, lazy=True)
     gpa = Required(float, default=0)
     phd = Optional(bool)
@@ -170,6 +171,7 @@ class TestListMonad(unittest.TestCase):
                 id=7,
                 name="Jing Xia",
                 dob=date(1988, 12, 30),
+                tel="345-678",
                 gpa=3.2,
                 group=g102,
                 courses=[c1, c3, c5, c6],
@@ -196,6 +198,87 @@ class TestListMonad(unittest.TestCase):
             s.id for s in Student if s.name not in ("John Smith", "Matthew Reed")
         )
         self.assertEqual(set(q), {3, 4, 5, 6, 7})
+
+    def test_in_with_none(self):
+        q = select(s.id for s in Student if s.tel in ("123-456", "", None, "345-678"))
+        self.assertEqual(set(q), {1, 2, 3, 5, 6, 7})
+        q = select(
+            s.id for s in Student if s.tel.lower() in ("123-456", "", None, "345-678")
+        )
+        self.assertEqual(set(q), {1, 2, 3, 5, 6, 7})
+
+    def test_not_in_with_none(self):
+        q = select(
+            s.id for s in Student if s.tel not in ("123-456", "", None, "345-678")
+        )
+        self.assertEqual(set(q), {4})
+
+    # Older Oracle versions cannot compare a predicate to a scalar boolean.
+    @only_for(("sqlite", "postgres", "mysql", "cockroach"))
+    def test_compare_not_in_with_none(self):
+        q = select(s.id for s in Student if (s.tel not in ("123-456", None)) == False)
+        self.assertEqual(set(q), {1, 2, 3, 5, 6})
+
+    def test_in_with_only_none(self):
+        q = select(s.id for s in Student if s.tel in (None,))
+        self.assertEqual(set(q), {2, 3, 5, 6})
+
+    def test_not_in_with_only_none(self):
+        q = select(s.id for s in Student if s.tel not in (None,))
+        self.assertEqual(set(q), {1, 4, 7})
+
+    def test_signed_literal_in_query_string(self):
+        q = select("s.id for s in Student if s.id not in [-1, None]")
+        self.assertEqual(set(q), {1, 2, 3, 4, 5, 6, 7})
+
+    @only_for(("sqlite", "postgres", "mysql", "cockroach"))
+    def test_compare_membership_with_only_none(self):
+        q = select(s.id for s in Student if False == (s.tel in (None,)))
+        self.assertEqual(set(q), {1, 4, 7})
+        q = select(s.id for s in Student if False == (s.tel not in (None,)))
+        self.assertEqual(set(q), {2, 3, 5, 6})
+
+    @only_for(("sqlite", "postgres", "mysql", "cockroach"))
+    def test_expression_in_tuple_with_none(self):
+        q = select("s.id for s in Student if (s.id > 2 and s.id < 4) not in (None,)")
+        self.assertEqual(set(q), {1, 2, 3, 4, 5, 6, 7})
+        q = select("s.id for s in Student if (s.id > 2 and s.id < 4) in (False, None)")
+        self.assertEqual(set(q), {1, 2, 4, 5, 6, 7})
+
+    @only_for("sqlite")
+    def test_bound_values_preserve_sqlite_membership_semantics(self):
+        value = Decimal("1.0")
+        q = select(
+            s.id
+            for s in Student
+            if s.tel is not None and int(s.tel[:1]) in (value, None)
+        )
+        self.assertEqual(set(q), {1})
+        # SQLite binds NaN as SQL NULL. No finite GPA matches this parameter.
+        nan = float("nan")
+        q = select(s.id for s in Student if (s.gpa + 0) in (nan, None))
+        self.assertEqual(set(q), set())
+
+    @only_for("sqlite")
+    def test_nullable_membership_evaluates_operand_once(self):
+        from itertools import cycle
+
+        values = cycle((1, None))
+        connection = db.get_connection()
+        connection.create_function("next_value", 0, lambda: next(values))
+        try:
+            q = select(
+                s.id
+                for s in Student
+                if raw_sql("next_value()", result_type=int) in (1, None)
+            )
+            self.assertEqual(set(q), {1, 2, 3, 4, 5, 6, 7})
+        finally:
+            connection.create_function("next_value", 0, None)
+
+    def test_nullable_not_in_without_none(self):
+        q = select(s.id for s in Student if s.tel not in ("123-456", "345-678"))
+        self.assertEqual(set(q), {4})
 
     def test_in_composite(self):
         q = select(
