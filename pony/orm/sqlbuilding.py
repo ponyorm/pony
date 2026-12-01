@@ -528,6 +528,9 @@ class SQLBuilder:
     def VALUE(self, value):
         return self.value_class(self.paramstyle, value)
 
+    def PAREN(self, expr):
+        return "(", self(expr), ")"
+
     def AND(self, *cond_list):
         cond_list = [self(condition) for condition in cond_list]
         return join(" AND ", cond_list)

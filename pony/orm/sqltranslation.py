@@ -2416,14 +2416,45 @@ class ListMonad(Monad):
             check_comparable(x, item)
         left_sql = x.getsql()
         if len(left_sql) == 1:
-            if not_in:
-                sql = [
-                    "NOT_IN",
-                    left_sql[0],
-                    [item.getsql()[0] for item in self.items],
+            op = "NOT_IN" if not_in else "IN"
+            operand = left_sql[0]
+            literals = ()
+            if NoneType in self.type:
+                try:
+                    # The string-query translator can bind a signed literal
+                    # as a parameter. Distinguish it from a caller's variable.
+                    literals = ast.literal_eval(self.node)
+                except ValueError:
+                    pass
+            if isinstance(literals, (tuple, list)) and None in literals:
+                # Oracle also treats the empty string literal as SQL NULL.
+                null_values = (
+                    (None, "") if self.translator.dialect == "Oracle" else (None,)
+                )
+                values = [
+                    item.getsql()[0]
+                    for item, literal in zip(self.items, literals, strict=True)
+                    if literal not in null_values
                 ]
-            else:
-                sql = ["IN", left_sql[0], [item.getsql()[0] for item in self.items]]
+                null_op = "IS_NOT_NULL" if not_in else "IS_NULL"
+                if not values:
+                    sql = [null_op, ["PAREN", operand]]
+                elif operand[0] == "COLUMN":
+                    # Leave the column bare so an index can serve either test.
+                    sql = [
+                        "AND" if not_in else "OR",
+                        [null_op, operand],
+                        [op, operand, values],
+                    ]
+                else:
+                    # Only a definite non-match excludes a value: NULL itself
+                    # is a member. Test the expression once and preserve its
+                    # comparison type (including SQLite's CAST affinity).
+                    non_match = ["NOT_IN", ["PAREN", operand], values]
+                    flag = ["CASE", None, [(non_match, ["VALUE", 1])], ["VALUE", 0]]
+                    sql = ["EQ", flag, ["VALUE", int(not_in)]]
+                return BoolExprMonad(["PAREN", sql], nullable=False)
+            sql = [op, operand, [item.getsql()[0] for item in self.items]]
         elif not_in:
             sql = sqland(
                 [
