@@ -88,8 +88,8 @@ def save_product(id):
     # Get the instance of the Product entity
     p = Product[id]
     # Update the attributes with the new values
-    p.name = request.forms.get("name")
-    p.price = request.forms.get("price")
+    p.name = request.forms.get("name")  # pyright: ignore[reportAttributeAccessIssue]
+    p.price = request.forms.get("price")  # pyright: ignore[reportAttributeAccessIssue]
     # We might put the commit() command here, but it is not necessary
     # because PonyPlugin will take care of this.
     redirect("/products/%d/" % p.id)

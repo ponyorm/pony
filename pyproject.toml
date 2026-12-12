@@ -32,6 +32,7 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: PyPy",
     "Topic :: Software Development :: Libraries",
     "Topic :: Database",
+    "Typing :: Typed",
 ]
 
 [project.urls]
@@ -80,6 +81,7 @@ select = [
     "UP",
     "B",
     "RUF100",
+    "TC",
 ]
 ignore = [
     # Pony expressions intentionally overload comparisons with None and booleans.
@@ -98,6 +100,7 @@ ignore = [
     # exception surface instead of exposing implementation exception chains.
     "B904",
 ]
+future-annotations = true
 
 [tool.ruff.lint.per-file-ignores]
 "pony/orm/dbproviders/mysql.py" = ["E402"]
@@ -115,3 +118,44 @@ ignore = [
 
 [tool.ruff.format]
 line-ending = "lf"
+
+[tool.pyright]
+pythonVersion = "3.10"
+include = ["pony"]
+exclude = [
+    "pony/orm/tests/fixtures.py",
+]
+reportMissingImports = true
+
+# Shared ``# type: ignore`` comments are also needed by mypy only, so pyright
+# cannot tell whether they are unnecessary. Mypy checks them with
+# warn_unused_ignores. Re-enable occasionally to find stale ``# pyright: ignore``
+# comments.
+# reportUnnecessaryTypeIgnoreComment = true
+
+# The DB drivers are optional dependencies: don't report them as missing, and
+# don't report unnecessary ignores when they are installed.
+[[tool.pyright.executionEnvironments]]
+root = "pony/orm/dbproviders"
+extraPaths = ["."]
+reportMissingImports = false
+reportMissingModuleSource = false
+
+[tool.mypy]
+python_version = "3.10"
+files = ["pony"]
+warn_redundant_casts = true
+warn_unused_ignores = true
+exclude = [
+    "pony/orm/tests/fixtures\\.py",
+]
+
+# Bottle and Flask-Login don't ship type information.
+[[tool.mypy.overrides]]
+module = ["bottle.*", "flask_login.*"]
+ignore_missing_imports = true
+
+# The DB drivers are optional dependencies: don't report them as missing.
+[[tool.mypy.overrides]]
+module = ["MySQLdb.*", "pymysql.*", "psycopg2.*", "psycopg2cffi.*", "cx_Oracle.*"]
+ignore_missing_imports = true

@@ -1,1 +1,7 @@
-ruff==0.16.0
+ruff==0.17.6
+pyright==1.1.414
+mypy==2.4.1
+# Needed to type check pony.flask and pony.orm.integration
+bottle==0.13.5
+flask==3.1.3
+flask-login==0.6.3
