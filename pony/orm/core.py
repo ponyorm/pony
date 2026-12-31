@@ -1694,7 +1694,9 @@ class Database:
                     else:
                         on_delete = None
                     table.add_foreign_key(
-                        attr.reverse.fk_name,
+                        attr.fk_name
+                        if attr.reverse.is_collection
+                        else attr.reverse.fk_name,
                         child_columns,
                         parent_table,
                         parent_columns,

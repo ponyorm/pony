@@ -11,6 +11,31 @@ class TestColumnsMapping(unittest.TestCase):
     def setUp(self):
         self.db = Database(**db_params)
 
+    def test_explicit_fk_names_across_schemas(self):
+        db = self.db
+
+        class Parent(db.Entity):
+            children = Set("Child")
+            others = Set("OtherChild")
+
+        class Child(db.Entity):
+            _table_ = ("first", "child")
+            parent = Required(
+                Parent, fk_name="fk_first_parent", index="idx_first_parent"
+            )
+
+        class OtherChild(db.Entity):
+            _table_ = ("second", "child")
+            parent = Optional(
+                Parent, fk_name="fk_second_parent", index="idx_second_parent"
+            )
+
+        db.generate_mapping(check_tables=False)
+        for schema in ("first", "second"):
+            table = db.schema.tables[schema, "child"]
+            (fk,) = table.foreign_keys.values()
+            self.assertEqual(fk.name, f"fk_{schema}_parent")
+
     # raise exception if mapping table by default is not found
     @raises_exception(OperationalError, "no such table: Student")
     def test_table_check1(self):
